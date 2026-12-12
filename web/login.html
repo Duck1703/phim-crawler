@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#07080b">
+<meta name="robots" content="noindex, nofollow">
+<title>phimcrawl — cổng vào</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="login.css">
+</head>
+<body>
+
+<div class="ambient" aria-hidden="true">
+  <span class="glow"></span>
+  <span class="grain"></span>
+</div>
+
+<main class="gate">
+  <div class="card" id="card">
+
+    <div class="mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="4" y="10" width="16" height="11" rx="2.5"/>
+        <path d="M8 10V7a4 4 0 0 1 8 0v3"/>
+      </svg>
+    </div>
+
+    <p class="eyebrow">khu vực riêng</p>
+    <h1 id="title">Nhập key để vào</h1>
+    <p class="lede" id="lede">Chỉ người có key mới mở được trang này.</p>
+
+    <form id="form" autocomplete="off" novalidate>
+      <div class="field" id="keyField">
+        <label class="sr-only" for="key">Key truy cập</label>
+        <input id="key" name="key" type="text" inputmode="text" spellcheck="false"
+               autocomplete="off" autocapitalize="characters"
+               placeholder="XXXXXX-XXXXXX-XXXXXX-XXXXXX-XXXXXX" required>
+      </div>
+
+      <div class="field" id="codeField" hidden>
+        <label class="sr-only" for="code">Mã 6 số</label>
+        <input id="code" name="code" type="text" inputmode="numeric" pattern="[0-9]*"
+               maxlength="6" autocomplete="one-time-code"
+               placeholder="123456">
+      </div>
+
+      <button type="submit" id="submit">
+        <span id="submitLabel">Mở cửa</span>
+      </button>
+
+      <p class="error" id="error" role="alert" hidden></p>
+      <p class="hint" id="hint" hidden></p>
+    </form>
+
+  </div>
+</main>
+
+<footer class="foot">
+  <span>phimcrawl</span>
+  <span class="dot">·</span>
+  <span>khoá bằng key riêng</span>
+</footer>
+
+<script src="login.js"></script>
+</body>
+</html>

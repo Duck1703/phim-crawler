@@ -1,0 +1,16 @@
+# Không đưa khoá truy cập lên cloud — secret, hash key, log đăng nhập.
+auth/
+debug/
+logs/
+node_modules/
+scripts/
+.git/
+*.log
+.env
+.env.local
+
+# Bộ dựng phụ đề chỉ chạy ở máy nhà: model, venv, âm thanh tạm, file đã nghe.
+subs/
+tmp/
+models/
+.venv/

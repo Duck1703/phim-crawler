@@ -1,0 +1,18 @@
+# Khoá truy cập: secret, hash key, log đăng nhập
+auth/
+
+node_modules/
+debug/*.html
+npm-debug.log*
+.env
+.env.local
+
+.vercel
+
+# Bộ dựng phụ đề: model tải về, âm thanh tạm, file đã nghe
+/subs/
+tmp/
+models/
+.venv/
+/logs/
+/debug/

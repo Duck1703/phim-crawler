@@ -1,0 +1,26 @@
+{
+  "name": "phim-crawler",
+  "version": "1.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Gom phim từ nhiều trang, phát trong một player sạch: không quảng cáo, có phụ đề tiếng Việt chỉnh được cỡ chữ.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "key": "node scripts/auth.mjs add",
+    "keys": "node scripts/auth.mjs list",
+    "revoke": "node scripts/auth.mjs revoke",
+    "totp": "node scripts/auth.mjs totp",
+    "audit": "node scripts/auth.mjs audit",
+    "subs:setup": "node scripts/subs-setup.mjs",
+    "deploy": "node scripts/deploy.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "cheerio": "^1.0.0",
+    "express": "^4.19.2"
+  }
+}

@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#08090c">
+<title>phimcrawl — xem phim</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="style.css?v=1.2.2">
+</head>
+<body class="home">
+
+<div class="ambient" aria-hidden="true">
+  <span class="glow glow-a"></span>
+  <span class="glow glow-b"></span>
+  <span class="grain"></span>
+</div>
+
+<header class="top">
+  <a class="brand" href="/" id="brand">
+    <span class="mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 5h16v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M10 9.5v4l4-2z" fill="currentColor" stroke="none"/>
+      </svg>
+    </span>
+    <span class="wordmark">phim<b>crawl</b></span>
+  </a>
+
+  <form id="searchForm" class="search" autocomplete="off" role="search">
+    <svg class="search-ico" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+      <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+    </svg>
+    <label class="sr-only" for="q">Tên phim</label>
+    <input id="q" name="q" type="search" inputmode="search" spellcheck="false" placeholder="Tên phim…" required>
+    <button id="goBtn" type="submit">Tìm</button>
+  </form>
+
+  <div class="top-actions">
+    <button type="button" class="icon-btn" id="homeBtn" aria-label="Quay lại" hidden>
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M15 5l-7 7 7 7"/>
+      </svg>
+    </button>
+    <button type="button" class="icon-btn" id="lockBtn" aria-label="Đăng xuất" title="Đăng xuất">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="4" y="10" width="16" height="11" rx="2.5"/>
+        <path d="M8 10V7a4 4 0 0 1 8 0v3"/>
+      </svg>
+    </button>
+  </div>
+</header>
+
+<div class="catwrap">
+  <nav class="catbar" id="catbar" aria-label="Danh mục"></nav>
+  <button class="cat filter-btn" id="filterBtn" type="button" data-filter-toggle aria-expanded="false">Bộ lọc</button>
+</div>
+
+<div class="filters" id="filters" hidden>
+  <div class="filters-inner">
+    <label class="field">
+      <span>Thể loại</span>
+      <select id="fGenre"><option value="">Tất cả</option></select>
+    </label>
+    <label class="field">
+      <span>Quốc gia</span>
+      <select id="fRegion"><option value="">Tất cả</option></select>
+    </label>
+    <label class="field">
+      <span>Năm</span>
+      <select id="fYear"><option value="">Tất cả</option></select>
+    </label>
+    <div class="filters-actions">
+      <button type="button" class="ghost" id="fClear">Xoá lọc</button>
+      <button type="button" class="solid" id="fApply">Áp dụng</button>
+    </div>
+  </div>
+</div>
+
+<main class="shell">
+
+  <section class="hero" id="hero">
+    <p class="eyebrow">không quảng cáo · chọn bản đẹp nhất</p>
+    <h1>Hôm nay xem gì?</h1>
+    <p class="lede">Tìm theo tên, hoặc lướt danh mục bên dưới.</p>
+    <div class="chips" id="chips" aria-label="Gợi ý">
+      <span class="chips-label">thử</span>
+      <button type="button" data-q="Harry Potter">Harry Potter</button>
+      <button type="button" data-q="Doraemon">Doraemon</button>
+      <button type="button" data-q="Marvel">Marvel</button>
+      <button type="button" data-q="One Piece">One Piece</button>
+      <button type="button" data-q="Hàn Quốc">Hàn Quốc</button>
+    </div>
+  </section>
+
+  <section id="home">
+    <div id="shelves" class="shelves">
+      <div class="sk-row" id="skShelves" aria-hidden="true"></div>
+    </div>
+  </section>
+
+  <section id="browse" hidden>
+    <div class="results-head">
+      <h2 id="browseTitle"></h2>
+      <p id="browseSub"></p>
+    </div>
+    <div class="grid" id="browseGrid"></div>
+    <div class="more" id="moreWrap" hidden>
+      <button type="button" class="solid wide" id="moreBtn">Tải thêm</button>
+    </div>
+  </section>
+
+  <section id="results" hidden>
+    <div class="results-head">
+      <h2 id="resultsTitle"></h2>
+      <p id="resultsSub"></p>
+    </div>
+    <div class="grid" id="grid"></div>
+    <div class="sk-grid" id="skGrid" hidden></div>
+  </section>
+
+  <section id="watch" hidden>
+    <div class="watch-head">
+      <div class="watch-text">
+        <h2 id="wTitle">—</h2>
+        <p class="watch-meta" id="wMeta"></p>
+      </div>
+    </div>
+
+    <div class="stage" id="stage">
+      <div class="player" id="player" hidden>
+        <video id="video" playsinline preload="metadata"></video>
+        <div class="ad-mask" id="adMask" hidden></div>
+        <div class="sub-cover" id="subCover" hidden></div>
+        <div class="sub-layer" id="subLayer" hidden><span class="sub-line" id="subLine"></span></div>
+
+        <div class="ctl" id="ctl">
+          <button class="ctl-btn" id="ctlPlay" type="button" aria-label="Phát">
+            <svg class="ico-play" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+              <path d="M8 5.2v13.6a1 1 0 0 0 1.53.85l10.4-6.8a1 1 0 0 0 0-1.7L9.53 4.35A1 1 0 0 0 8 5.2z"/>
+            </svg>
+            <svg class="ico-pause" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true" hidden>
+              <path d="M7 4h3.2v16H7zM13.8 4H17v16h-3.2z"/>
+            </svg>
+          </button>
+          <span class="ctl-time" id="ctlTime">0:00</span>
+          <input class="ctl-seek" id="ctlSeek" type="range" min="0" max="1000" step="1" value="0" aria-label="Tua phim">
+          <span class="ctl-time" id="ctlDur">0:00</span>
+          <button class="ctl-btn" id="ctlMute" type="button" aria-label="Tắt tiếng">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+              <path d="M4 9.5h3.4L12 5.2v13.6L7.4 14.5H4zM15.2 8.3a5 5 0 0 1 0 7.4l1.2 1.2a6.7 6.7 0 0 0 0-9.8z"/>
+            </svg>
+          </button>
+          <input class="ctl-vol" id="ctlVol" type="range" min="0" max="100" step="1" value="100" aria-label="Âm lượng">
+          <button class="ctl-btn ctl-speed" id="ctlSpeed" type="button" aria-label="Tốc độ phát" title="Tốc độ phát — bấm để đổi">1×</button>
+          <button class="ctl-btn ctl-cc" id="ctlSub" type="button" aria-label="Phụ đề">CC</button>
+          <button class="ctl-btn" id="ctlFull" type="button" aria-label="Toàn màn hình">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+              <path d="M4 9V4h5v2H6v3zm11-5h5v5h-2V6h-3zM4 15h2v3h3v2H4zm14 3v-3h2v5h-5v-2z"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="stage-cover" id="cover" hidden>
+        <span class="cover-img" id="coverImg"></span>
+        <span class="cover-scrim"></span>
+        <button class="play-big" id="playBig" type="button" aria-label="Phát phim">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true">
+            <path d="M8 5.2v13.6a1 1 0 0 0 1.53.85l10.4-6.8a1 1 0 0 0 0-1.7L9.53 4.35A1 1 0 0 0 8 5.2z"/>
+          </svg>
+        </button>
+        <span class="cover-note" id="coverNote"></span>
+      </div>
+      <div class="stage-load" id="stageLoad"><span class="spinner"></span></div>
+    </div>
+
+    <p class="watch-desc" id="wDesc"></p>
+
+    <div class="picker" id="subRow">
+      <span class="picker-label">Phụ đề</span>
+      <div class="picker-items" id="subItems"></div>
+    </div>
+    <p class="sub-note" id="subNote"></p>
+    <input type="file" id="subFile" accept=".srt,.vtt,text/vtt,text/plain" hidden>
+
+    <div class="picker" id="epRow" hidden>
+      <span class="picker-label">Tập</span>
+      <div class="picker-items" id="epItems"></div>
+    </div>
+
+    <div class="picker" id="langRow" hidden>
+      <span class="picker-label">Bản</span>
+      <div class="picker-items" id="langItems"></div>
+    </div>
+  </section>
+
+  <p class="toast" id="toast" hidden></p>
+
+</main>
+
+<footer class="foot">
+  <span>phimcrawl</span>
+  <span class="dot">·</span>
+  <span>chọn bản đẹp nhất tự động</span>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js"></script>
+<script src="app.js?v=1.2.2"></script>
+</body>
+</html>
