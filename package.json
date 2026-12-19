@@ -1,9 +1,9 @@
 {
   "name": "phim-crawler",
-  "version": "1.2.0",
+  "version": "1.2.3",
   "private": true,
   "type": "module",
-  "description": "Gom phim từ nhiều trang, phát trong một player sạch: không quảng cáo, có phụ đề tiếng Việt chỉnh được cỡ chữ.",
+  "description": "Xem phim từ 500phim trong một player sạch: không quảng cáo, có phụ đề tiếng Việt chỉnh được cỡ chữ.",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

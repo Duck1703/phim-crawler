@@ -1,5 +1,9 @@
 # phim-crawler
 
+> Bản này chỉ còn nguồn **500phim.net**. `thungphim.cv` (Cloudflare chặn) và
+> `thungphim.homes` (mất tên miền) đã bị bỏ; các đoạn nói về "ba nguồn" bên
+> dưới là tài liệu cũ, giữ lại để tham khảo.
+
 Gõ tên phim → tool hỏi song song ba nguồn, trả về danh sách phim; bấm một phim →
 tool bóc toàn bộ nguồn, đo chất lượng từng bản, rồi phát bản nét nhất. Dán URL →
 crawl đúng trang đó.

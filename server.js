@@ -18,6 +18,7 @@ import path from 'node:path';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { randomBytes } from 'node:crypto';
 
 import { fetchPage, CrawlError, UA } from './lib/crawler.js';
 import { analyze } from './lib/analyze.js';
@@ -28,6 +29,7 @@ import { searchAll, SearchError } from './lib/search.js';
 import { loadHome, loadList, loadFacets } from './lib/catalog.js';
 import { readSubs, writeSubs, subsCount } from './lib/subs/store.js';
 import { activeJobFor, jobState, startJob } from './lib/subs/jobs.js';
+import { createTvHub } from './lib/tv.js';
 import { parseSubtitles, toSrt, toVtt } from './lib/subs/vtt.js';
 import { SubsError, toolsReady } from './lib/subs/whisper.js';
 import {
@@ -44,9 +46,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = Number(process.env.PORT || 4600);
 
-// Sau nginx/Caddy thÃ¬ báº­t TRUST_PROXY=1, náº¿u khÃ´ng má»i request Ä‘á»u mang IP
-// cá»§a proxy vÃ  rate-limit sáº½ khoÃ¡ nháº§m táº¥t cáº£ má»i ngÆ°á»i.
-// Vercel luÃ´n Ä‘á»©ng sau má»™t proxy cá»§a há», nÃªn tá»± báº­t á»Ÿ Ä‘Ã³.
+// Sau nginx/Caddy thì bật TRUST_PROXY=1, nếu không mọi request đều mang IP
+// của proxy và rate-limit sẽ khoá nhầm tất cả mọi người.
+// Vercel luôn đứng sau một proxy của họ, nên tự bật ở đó.
 const trustProxy = process.env.TRUST_PROXY || (process.env.VERCEL ? '1' : '');
 if (trustProxy) app.set('trust proxy', Number(trustProxy) || 1);
 
@@ -71,7 +73,7 @@ app.use((req, res, next) => {
   res.setHeader('permissions-policy', 'geolocation=(), microphone=(), camera=()');
   res.setHeader('cross-origin-opener-policy', 'same-origin');
 
-  // Trang Ä‘Äƒng nháº­p khÃ´ng táº£i gÃ¬ ngoÃ i font, nÃªn siáº¿t Ä‘Æ°á»£c cháº·t.
+  // Trang đăng nhập không tải gì ngoài font, nên siết được chặt.
   if (req.path === '/login.html' || req.path === '/login') {
     res.setHeader(
       'content-security-policy',
@@ -84,7 +86,7 @@ app.use((req, res, next) => {
 });
 
 /* ------------------------------------------------------------------ */
-/* Cá»•ng vÃ o                                                            */
+/* Cổng vào                                                            */
 /* ------------------------------------------------------------------ */
 
 await initAuth();
@@ -99,13 +101,16 @@ const PUBLIC_PATHS = new Set([
   '/api/logout',
   '/api/session',
   '/api/health',
+  '/style.css',
+  '/tv.js',
+  '/tv.css',
 ]);
 
 function clientIp(req) {
   return req.ip || req.socket?.remoteAddress || 'unknown';
 }
 
-/** Cháº·n CSRF á»Ÿ má»©c request: form Ä‘Äƒng nháº­p pháº£i Ä‘áº¿n tá»« chÃ­nh host nÃ y. */
+/** Chặn CSRF ở mức request: form đăng nhập phải đến từ chính host này. */
 function sameOrigin(req) {
   if (String(req.headers['sec-fetch-site'] || '') === 'cross-site') return false;
   const origin = req.headers.origin;
@@ -119,7 +124,7 @@ function sameOrigin(req) {
 
 app.post('/api/login', async (req, res) => {
   if (!sameOrigin(req)) {
-    return res.status(403).json({ ok: false, error: 'YÃªu cáº§u khÃ´ng há»£p lá»‡' });
+    return res.status(403).json({ ok: false, error: 'Yêu cầu không hợp lệ' });
   }
 
   const ip = clientIp(req);
@@ -128,7 +133,7 @@ app.post('/api/login', async (req, res) => {
     res.setHeader('retry-after', String(limit.retryAfter));
     return res.status(429).json({
       ok: false,
-      error: `Sai quÃ¡ nhiá»u láº§n. Thá»­ láº¡i sau ${limit.retryAfter} giÃ¢y.`,
+      error: `Sai quá nhiều lần. Thử lại sau ${limit.retryAfter} giây.`,
       retryAfter: limit.retryAfter,
     });
   }
@@ -159,9 +164,209 @@ app.post('/api/logout', (req, res) => {
 
 app.get('/api/session', (req, res) => {
   const session = verifyRequest(req);
-  // 200 vá»›i ok:false Ä‘á»ƒ trang Ä‘Äƒng nháº­p kiá»ƒm tra mÃ  khÃ´ng báº¯n lá»—i 401 vÃ o console.
+  // 200 với ok:false để trang đăng nhập kiểm tra mà không bắn lỗi 401 vào console.
   if (!session) return res.json({ ok: false });
   res.json({ ok: true, label: session.label, expiresAt: session.expiresAt });
+});
+
+/* ------------------------------------------------------------------ */
+/* TV ↔ điện thoại: QR trên TV, chọn phim trên web điện thoại          */
+/* ------------------------------------------------------------------ */
+
+const tvHub = createTvHub();
+
+function publicOrigin(req) {
+  const configured = String(process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
+  if (configured) return configured;
+  return `${req.protocol}://${req.get('host')}`;
+}
+
+function tvText(value, max = 200) {
+  return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+function tvPoster(value) {
+  try {
+    const url = new URL(String(value || ''));
+    return /^https?:$/.test(url.protocol) ? url.href.slice(0, 700) : '';
+  } catch {
+    return '';
+  }
+}
+
+function only500Phim(target) {
+  if (!/(^|\.)500phim\.net$/i.test(target.hostname)) {
+    throw new CrawlError('Chỉ hỗ trợ phim từ 500phim', { status: 400 });
+  }
+}
+
+function tvPairFromRequest(req, res) {
+  const pair = tvHub.get(req.params.token);
+  if (!pair) {
+    res.status(404).json({ ok: false, expired: true, error: 'Mã QR đã hết hạn hoặc không còn hiệu lực' });
+    return null;
+  }
+  return pair;
+}
+
+// Trang điều khiển mở từ QR: xác thực bằng token trong đường dẫn, không cần
+// cookie đăng nhập. Chỉ các route /api/tv/<token>/... bên dưới là công khai.
+app.get('/tv/:token', (req, res) => {
+  const token = String(req.params.token || '');
+  if (!/^[A-Za-z0-9_-]{20,100}$/.test(token)) {
+    return res.status(404).type('text/plain; charset=utf-8').send('Mã QR không hợp lệ');
+  }
+  res.setHeader('cache-control', 'no-store');
+  res.setHeader('referrer-policy', 'no-referrer');
+  res.setHeader('x-robots-tag', 'noindex, nofollow');
+  res.sendFile(path.join(__dirname, 'web', 'tv.html'));
+});
+
+app.get('/api/tv/:token/session', (req, res) => {
+  const pair = tvPairFromRequest(req, res);
+  if (!pair) return;
+  tvHub.markPhoneSeen(pair);
+  res.setHeader('cache-control', 'no-store');
+  res.json(tvHub.sessionView(pair));
+});
+
+app.get('/api/tv/:token/home', async (req, res) => {
+  const pair = tvPairFromRequest(req, res);
+  if (!pair) return;
+  try {
+    const data = await loadHome();
+    res.setHeader('cache-control', 'no-store');
+    res.json({
+      ok: true,
+      shelves: data.shelves.map((shelf) => ({ ...shelf, items: shelf.items.map(publicItem) })),
+    });
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err.message || 'Không tải được danh sách phim' });
+  }
+});
+
+app.get('/api/tv/:token/list', async (req, res) => {
+  const pair = tvPairFromRequest(req, res);
+  if (!pair) return;
+  try {
+    const data = await loadList({
+      type: String(req.query.type || 'all'),
+      genre: String(req.query.genre || ''),
+      region: String(req.query.region || ''),
+      year: String(req.query.year || ''),
+      page: Number(req.query.page) || 1,
+    });
+    res.setHeader('cache-control', 'no-store');
+    res.json({
+      ok: true,
+      type: data.type,
+      page: data.page,
+      total: data.total,
+      hasMore: data.hasMore,
+      items: data.items.map(publicItem),
+    });
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err.message || 'Không tải được danh sách phim' });
+  }
+});
+
+app.get('/api/tv/:token/search', async (req, res) => {
+  const pair = tvPairFromRequest(req, res);
+  if (!pair) return;
+  try {
+    const q = String(req.query.q || '').trim();
+    if (!q) throw new SearchError('Thiếu từ khoá', { status: 400 });
+    if (q.length > 120) throw new SearchError('Từ khoá quá dài (tối đa 120 ký tự)', { status: 400 });
+    const result = await searchAll(q, { adapters: searchableAdapters() });
+    res.setHeader('cache-control', 'no-store');
+    res.json({ ok: true, items: (result.items || []).map(publicItem) });
+  } catch (err) {
+    res.status(err instanceof SearchError ? err.status : 500).json({
+      ok: false,
+      error: err.message || 'Không tìm được phim',
+    });
+  }
+});
+
+/** Danh sách tập để điện thoại chọn trước khi gửi lệnh phát. */
+app.post('/api/tv/:token/info', async (req, res) => {
+  const pair = tvPairFromRequest(req, res);
+  if (!pair) return;
+  try {
+    const target = await assertPublicUrl(String(req.body?.url || '').trim());
+    only500Phim(target);
+    const data = await resolveBest(target.href);
+    res.setHeader('cache-control', 'no-store');
+    res.json({
+      ok: true,
+      title: data.page?.title || '',
+      defaultSource: data.best?.source || '',
+      versions: (data.versions || []).map((version) => ({
+        label: version.label,
+        lang: version.lang || '',
+        quality: version.quality || '',
+        episodes: (version.episodes || []).map((episode) => ({
+          label: episode.label,
+          url: episode.url,
+          active: Boolean(episode.active),
+        })),
+      })),
+      episodes: (data.episodes || []).map((episode) => ({
+        label: episode.label,
+        url: episode.url,
+        active: Boolean(episode.active),
+      })),
+    });
+  } catch (err) {
+    const status = err instanceof CrawlError ? err.status : 500;
+    res.status(status).json({ ok: false, error: err.message || 'Không lấy được danh sách tập' });
+  }
+});
+
+app.post('/api/tv/:token/play', async (req, res) => {
+  const pair = tvPairFromRequest(req, res);
+  if (!pair) return;
+  try {
+    const target = await assertPublicUrl(String(req.body?.url || '').trim());
+    only500Phim(target);
+
+    const title = tvText(req.body?.title, 180) || 'Phim';
+    const episode = tvText(req.body?.episode, 60);
+    const server = tvText(req.body?.server, 90);
+    // Chỉ gửi lệnh khi link thật sự phát được trong app (bỏ qua embed/hỏng).
+    const resolved = await resolveBest(target.href, false, server);
+    const best = resolved.best;
+    if (!best || best.kind === 'embed' || best.playable === false) {
+      throw new CrawlError('Tập hoặc phiên bản này không phát được trên app', { status: 422 });
+    }
+    const command = {
+      id: randomBytes(6).toString('hex'),
+      type: 'play',
+      url: target.href,
+      title,
+      episode,
+      poster: tvPoster(req.body?.poster),
+      year: tvText(req.body?.year, 12),
+      quality: tvText(req.body?.quality, 24) || best.quality || '',
+      lang: tvText(req.body?.lang, 60) || best.lang || '',
+      server: best.source || server,
+      at: Date.now(),
+    };
+    tvHub.setPlaying(pair, title, episode);
+    tvHub.queuePlay(pair, command);
+    res.setHeader('cache-control', 'no-store');
+    res.json({
+      ok: true,
+      sent: true,
+      title,
+      episode,
+      online: tvHub.sessionView(pair).online,
+      playing: { title, episode, at: command.at },
+    });
+  } catch (err) {
+    const status = err instanceof CrawlError ? err.status : 500;
+    res.status(status).json({ ok: false, error: err.message || 'Không gửi được lệnh phát' });
+  }
 });
 
 app.use((req, res, next) => {
@@ -174,7 +379,7 @@ app.use((req, res, next) => {
   }
 
   if (req.path.startsWith('/api/')) {
-    return res.status(401).json({ ok: false, error: 'Cáº§n Ä‘Äƒng nháº­p' });
+    return res.status(401).json({ ok: false, error: 'Cần đăng nhập' });
   }
   return res.redirect(302, `/login.html?next=${encodeURIComponent(req.originalUrl)}`);
 });
@@ -213,22 +418,22 @@ async function assertPublicUrl(raw) {
   try {
     u = new URL(raw);
   } catch {
-    throw new CrawlError('URL khÃ´ng há»£p lá»‡', { status: 400 });
+    throw new CrawlError('URL không hợp lệ', { status: 400 });
   }
   if (!/^https?:$/.test(u.protocol)) {
-    throw new CrawlError('Chá»‰ há»— trá»£ http vÃ  https', { status: 400 });
+    throw new CrawlError('Chỉ hỗ trợ http và https', { status: 400 });
   }
   if (u.hostname === 'localhost') {
-    throw new CrawlError('Cháº·n localhost', { status: 400 });
+    throw new CrawlError('Chặn localhost', { status: 400 });
   }
   if (net.isIP(u.hostname)) {
-    if (isPrivateAddress(u.hostname)) throw new CrawlError('Cháº·n Ä‘á»‹a chá»‰ ná»™i bá»™', { status: 400 });
+    if (isPrivateAddress(u.hostname)) throw new CrawlError('Chặn địa chỉ nội bộ', { status: 400 });
     return u;
   }
   const records = await dns.lookup(u.hostname, { all: true }).catch(() => []);
-  if (!records.length) throw new CrawlError('KhÃ´ng phÃ¢n giáº£i Ä‘Æ°á»£c tÃªn miá»n', { status: 400 });
+  if (!records.length) throw new CrawlError('Không phân giải được tên miền', { status: 400 });
   for (const r of records) {
-    if (isPrivateAddress(r.address)) throw new CrawlError('Cháº·n Ä‘á»‹a chá»‰ ná»™i bá»™', { status: 400 });
+    if (isPrivateAddress(r.address)) throw new CrawlError('Chặn địa chỉ nội bộ', { status: 400 });
   }
   return u;
 }
@@ -240,7 +445,7 @@ async function assertPublicUrl(raw) {
 app.post('/api/crawl', async (req, res) => {
   try {
     const raw = String(req.body?.url || '').trim();
-    if (!raw) throw new CrawlError('Thiáº¿u url', { status: 400 });
+    if (!raw) throw new CrawlError('Thiếu url', { status: 400 });
 
     const target = await assertPublicUrl(raw);
     const deep = req.body?.deep !== false;
@@ -251,14 +456,14 @@ app.post('/api/crawl', async (req, res) => {
     const status = err instanceof CrawlError ? err.status : 500;
     res.status(status).json({
       ok: false,
-      error: err.message || 'Lá»—i khÃ´ng xÃ¡c Ä‘á»‹nh',
+      error: err.message || 'Lỗi không xác định',
       stages: [],
     });
   }
 });
 
 /* ------------------------------------------------------------------ */
-/* Best stream â€” what the interface actually asks for                  */
+/* Best stream — what the interface actually asks for                  */
 /* ------------------------------------------------------------------ */
 
 const CRAWL_TTL_MS = 5 * 60_000;
@@ -266,9 +471,11 @@ const CRAWL_CACHE_MAX = 40;
 const crawlCache = new Map();
 
 /** The same film is opened repeatedly; the origin throttles hard. */
-async function crawlCached(url) {
-  const hit = crawlCache.get(url);
-  if (hit && Date.now() - hit.at < CRAWL_TTL_MS) return hit.data;
+async function crawlCached(url, fresh = false) {
+  if (!fresh) {
+    const hit = crawlCache.get(url);
+    if (hit && Date.now() - hit.at < CRAWL_TTL_MS) return hit.data;
+  }
 
   const data = await analyze(url, { deep: true });
   crawlCache.set(url, { at: Date.now(), data });
@@ -278,44 +485,137 @@ async function crawlCached(url) {
   return data;
 }
 
+const BEST_TTL_MS = 10 * 60_000;
+const BEST_CACHE_MAX = 80;
+const bestCache = new Map();
+
+/**
+ * /api/best resolves the watch page and probes every stream. The same film is
+ * opened again and again, so keep the resolved answer for a few minutes.
+ */
+async function resolveBest(raw, fresh = false, preferServer = '') {
+  const target = await assertPublicUrl(raw);
+  const preferred = String(preferServer || '').trim().slice(0, 90);
+  const key = preferred ? `${target.href}|${preferred}` : target.href;
+  if (!fresh) {
+    const hit = bestCache.get(key);
+    if (hit && Date.now() - hit.at < BEST_TTL_MS) return hit.value;
+  }
+
+  const data = await crawlCached(target.href, fresh);
+  const referer = data.extras?.watchUrl || data.source?.finalUrl || target.href;
+  const { best: defaultBest, alternatives, languages, streams } = await chooseStreams(data.videos, referer);
+
+  const primaryEpisodes = (data.extras?.episodeList || []).map((ep) => ({
+    label: ep.label,
+    url: ep.url,
+    active: Boolean(ep.active),
+  }));
+
+  // Bản nào ExoPlayer phát được: ưu tiên kết quả probe theo từng server.
+  const playableBySource = new Map();
+  for (const stream of streams || []) {
+    if (!stream.playable || !stream.source) continue;
+    if (!playableBySource.has(stream.source)) playableBySource.set(stream.source, stream);
+  }
+
+  let rawVersions = Array.isArray(data.extras?.versions) ? data.extras.versions : [];
+  if (!rawVersions.length) {
+    rawVersions = [...playableBySource.keys()].map((label) => ({ label, episodes: primaryEpisodes }));
+  }
+
+  // Giữ đúng thứ tự server của web nguồn, bỏ server chỉ có embed/không phát được.
+  const versions = [];
+  for (const version of rawVersions) {
+    const stream = playableBySource.get(version.label);
+    if (!stream) continue;
+    const episodes = (version.episodes || [])
+      .filter((ep) => ep?.url)
+      .map((ep) => ({ label: ep.label, url: ep.url, active: Boolean(ep.active) }));
+    if (!episodes.length) continue;
+    versions.push({
+      label: version.label,
+      lang: stream.lang || '',
+      quality: stream.quality || '',
+      subbed: Boolean(stream.subbed),
+      dubbed: Boolean(stream.dubbed),
+      episodes,
+    });
+  }
+
+  let best = defaultBest;
+  let episodes = primaryEpisodes;
+  if (preferred) {
+    const chosen = (streams || []).find((stream) => stream.playable && stream.source === preferred);
+    if (!chosen) {
+      throw new CrawlError('Phiên bản này không phát được trên app', { status: 422 });
+    }
+    best = chosen;
+    const version = versions.find((item) => item.label === preferred);
+    if (version) episodes = version.episodes;
+  }
+  if (!best) throw new CrawlError('Trang này không có nguồn phát', { status: 404 });
+
+  // Sponsor banners are burned into the film's own frames; the player needs
+  // their time ranges to cover the band without losing any footage.
+  const masks = best.kind === 'hls' ? await adMasks(best.url, referer) : [];
+
+  const value = {
+    ok: true,
+    mode: data.mode,
+    page: data.page,
+    referer,
+    best,
+    alternatives,
+    languages,
+    episodes,
+    versions,
+    masks,
+  };
+  bestCache.set(key, { at: Date.now(), value });
+  if (bestCache.size > BEST_CACHE_MAX) bestCache.delete(bestCache.keys().next().value);
+  return value;
+}
+
 app.post('/api/best', async (req, res) => {
   try {
     const raw = String(req.body?.url || '').trim();
-    if (!raw) throw new CrawlError('Thiáº¿u url', { status: 400 });
+    if (!raw) throw new CrawlError('Thiếu url', { status: 400 });
+    const fresh = req.body?.fresh === true || req.body?.fresh === 1;
+    const server = String(req.body?.server || '').trim();
 
-    const target = await assertPublicUrl(raw);
-    const data = await crawlCached(target.href);
-
-    const { best, alternatives, languages } = await chooseStreams(data.videos);
-    if (!best) throw new CrawlError('Trang nÃ y khÃ´ng cÃ³ nguá»“n phÃ¡t', { status: 404 });
-
-    const episodes = (data.extras?.episodeList || []).map((ep) => ({
-      label: ep.label,
-      url: ep.url,
-      active: Boolean(ep.active),
-    }));
-
-    const referer = data.extras?.watchUrl || data.source.finalUrl || target.href;
-
-    // Sponsor banners are burned into the film's own frames; the player needs
-    // their time ranges to cover the band without losing any footage.
-    const masks = best.kind === 'hls' ? await adMasks(best.url, referer) : [];
-
-    res.json({
-      ok: true,
-      mode: data.mode,
-      page: data.page,
-      referer,
-      best,
-      alternatives,
-      languages,
-      episodes,
-      masks,
-    });
+    res.json(await resolveBest(raw, fresh, server));
   } catch (err) {
     const status = err instanceof CrawlError ? err.status : 500;
-    res.status(status).json({ ok: false, error: err.message || 'Lá»—i khÃ´ng xÃ¡c Ä‘á»‹nh' });
+    res.status(status).json({ ok: false, error: err.message || 'Lỗi không xác định' });
   }
+});
+
+/* ------------------------------------------------------------------ */
+/* TV: xin mã QR + nhận lệnh phát                                      */
+/* ------------------------------------------------------------------ */
+
+app.post('/api/tv/pair', (req, res) => {
+  const tvId = String(req.body?.tvId || '').trim();
+  if (!/^[A-Za-z0-9_-]{8,80}$/.test(tvId)) {
+    return res.status(400).json({ ok: false, error: 'Thiếu mã thiết bị TV' });
+  }
+  const { view } = tvHub.pairForTv(tvId, publicOrigin(req));
+  res.setHeader('cache-control', 'no-store');
+  res.json({ ok: true, ...view });
+});
+
+app.get('/api/tv/events', async (req, res) => {
+  const pair = tvHub.get(String(req.query.token || ''));
+  if (!pair) {
+    return res.status(404).json({ ok: false, expired: true, error: 'Mã QR đã hết hạn' });
+  }
+  tvHub.markSeen(pair);
+  const command = await tvHub.waitForCommand(pair, res, 20_000);
+  tvHub.markSeen(pair);
+  if (res.writableEnded || res.destroyed) return;
+  res.setHeader('cache-control', 'no-store');
+  res.json({ ok: true, command: command || null, phoneConnected: Boolean(pair.phoneSeenAt) });
 });
 
 /* ------------------------------------------------------------------ */
@@ -367,7 +667,7 @@ function isManifest(upstream, target) {
  * Without this, a master playlist's relative variant paths (`3500kb/hls/
  * index.m3u8`) resolve against the proxy URL instead of the CDN and 404. Both
  * plain URI lines and `URI="..."` attributes (EXT-X-KEY, EXT-X-MAP,
- * EXT-X-MEDIA) have to be handled â€” a key URI left absolute breaks decryption.
+ * EXT-X-MEDIA) have to be handled — a key URI left absolute breaks decryption.
  */
 function rewriteManifest(body, baseUrl, referer) {
   const base = new URL(baseUrl);
@@ -438,7 +738,7 @@ app.get('/api/proxy/s/:token', async (req, res) => {
 
 app.get('/api/proxy', async (req, res) => {
   const raw = String(req.query.url || '');
-  if (!raw) return res.status(400).json({ ok: false, error: 'Thiáº¿u url' });
+  if (!raw) return res.status(400).json({ ok: false, error: 'Thiếu url' });
   return proxyRequest(req, res, raw, String(req.query.referer || ''));
 });
 
@@ -468,7 +768,7 @@ async function proxyRequest(req, res, raw, refererRaw) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 60000);
 
-  // A geo-locked CDN does not refuse the connection â€” it simply never answers.
+  // A geo-locked CDN does not refuse the connection — it simply never answers.
   // Without a separate guard the player sits on a black frame for a full minute
   // before the fallback chain gets a turn.
   let headersArrived = false;
@@ -489,11 +789,11 @@ async function proxyRequest(req, res, raw, refererRaw) {
     if (err?.name === 'AbortError') {
       return res.status(504).json({
         ok: false,
-        error: 'Nguá»“n phim khÃ´ng tráº£ lá»i â€” mÃ¡y chá»§ nÃ y cÃ³ thá»ƒ cháº·n theo khu vá»±c',
+        error: 'Nguồn phim không trả lời — máy chủ này có thể chặn theo khu vực',
         geo: true,
       });
     }
-    return res.status(502).json({ ok: false, error: `KhÃ´ng láº¥y Ä‘Æ°á»£c nguá»“n: ${err.message}` });
+    return res.status(502).json({ ok: false, error: `Không lấy được nguồn: ${err.message}` });
   }
   clearTimeout(headerTimer);
 
@@ -505,7 +805,7 @@ async function proxyRequest(req, res, raw, refererRaw) {
     return res.status(upstream.status).json({
       ok: false,
       status: upstream.status,
-      error: `Nguá»“n tráº£ ${upstream.status}`,
+      error: `Nguồn trả ${upstream.status}`,
     });
   }
 
@@ -530,11 +830,11 @@ async function proxyRequest(req, res, raw, refererRaw) {
       if (err?.name === 'AbortError') {
         return res.status(504).json({
           ok: false,
-          error: 'Nguá»“n phim khÃ´ng tráº£ lá»i â€” mÃ¡y chá»§ nÃ y cÃ³ thá»ƒ cháº·n theo khu vá»±c',
+          error: 'Nguồn phim không trả lời — máy chủ này có thể chặn theo khu vực',
           geo: true,
         });
       }
-      return res.status(502).json({ ok: false, error: `KhÃ´ng Ä‘á»c Ä‘Æ°á»£c manifest: ${err.message}` });
+      return res.status(502).json({ ok: false, error: `Không đọc được manifest: ${err.message}` });
     } finally {
       clearTimeout(idle);
     }
@@ -592,7 +892,7 @@ async function proxyRequest(req, res, raw, refererRaw) {
       clearTimeout(idle);
     }
   } catch {
-    /* client hung up or upstream stalled â€” nothing left to send */
+    /* client hung up or upstream stalled — nothing left to send */
   } finally {
     clearTimeout(timer);
     res.end();
@@ -600,21 +900,21 @@ async function proxyRequest(req, res, raw, refererRaw) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Search â€” fan out to each site's own endpoint                        */
+/* Search — fan out to each site's own endpoint                        */
 /* ------------------------------------------------------------------ */
 
 app.get('/api/search', async (req, res) => {
   try {
     const q = String(req.query.q || '').trim();
-    if (!q) throw new SearchError('Thiáº¿u tá»« khoÃ¡', { status: 400 });
-    if (q.length > 120) throw new SearchError('Tá»« khoÃ¡ quÃ¡ dÃ i (tá»‘i Ä‘a 120 kÃ½ tá»±)', { status: 400 });
+    if (!q) throw new SearchError('Thiếu từ khoá', { status: 400 });
+    if (q.length > 120) throw new SearchError('Từ khoá quá dài (tối đa 120 ký tự)', { status: 400 });
 
     const result = await searchAll(q, { adapters: searchableAdapters() });
     res.json(result);
   } catch (err) {
     res.status(err instanceof SearchError ? err.status : 500).json({
       ok: false,
-      error: err.message || 'Lá»—i khÃ´ng xÃ¡c Ä‘á»‹nh',
+      error: err.message || 'Lỗi không xác định',
     });
   }
 });
@@ -686,7 +986,7 @@ app.get('/api/facets', async (_req, res) => {
 });
 
 app.get('/api/health', async (req, res) => {
-  // KhÃ´ng Ä‘Äƒng nháº­p thÃ¬ chá»‰ tráº£ Ä‘á»§ Ä‘á»ƒ biáº¿t server cÃ²n sá»‘ng.
+  // Không đăng nhập thì chỉ trả đủ để biết server còn sống.
   const session = verifyRequest(req);
   if (!session) return res.json({ ok: true });
   res.json({ ok: true, uptime: process.uptime(), auth: true, subs: await subsCount() });
@@ -830,7 +1130,7 @@ app.get('/api/subs/file', async (req, res) => {
 
 app.get('/api/adapters', (_req, res) => res.json({ ok: true, adapters: adapterInfo() }));
 
-app.use((_req, res) => res.status(404).json({ ok: false, error: 'KhÃ´ng cÃ³ route nÃ y' }));
+app.use((_req, res) => res.status(404).json({ ok: false, error: 'Không có route này' }));
 
 // Serverless platforms import this module and drive `app` themselves; only a
 // direct `node server.js` binds a port.
@@ -843,7 +1143,17 @@ const runUnderPm2 = process.env.pm_id !== undefined;
 
 if (runDirectly || runUnderPm2) {
   app.listen(PORT, () => {
-    console.log(`phim-crawler  http://localhost:${PORT}`);
+    console.log(`500phim  http://localhost:${PORT}`);
+    // Warm catalog caches so the first app launch after a restart is instant
+    // instead of waiting for every shelf to crawl.
+    if (process.env.WARM_CACHE !== '0') {
+      const warm = () => {
+        loadHome().catch(() => {});
+        loadFacets().catch(() => {});
+      };
+      setTimeout(warm, 800).unref?.();
+      setInterval(warm, 10 * 60_000).unref?.();
+    }
   });
 }
 

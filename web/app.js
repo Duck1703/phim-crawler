@@ -173,9 +173,9 @@ function cleanTitle(title) {
 /** The synopsis is the origin's copy and names the origin in every sentence. */
 function cleanDesc(text) {
   return String(text || '')
-    .replace(/\s*(?:tại|trên|từ)\s+thúng\s*phim\b/gi, '')
+    .replace(/\s*(?:tại|trên|từ)\s+(?:thúng\s*phim|500phim(?:\.net)?)\b/gi, '')
     .replace(/\bthúng\s*phim\b/gi, '')
-    .replace(/\bthungphim(?:\.cv|\.homes)?\b/gi, '')
+    .replace(/\b(?:thungphim(?:\.cv|\.homes)?|500phim(?:\.net)?)\b/gi, '')
     .replace(/\s{2,}/g, ' ')
     .replace(/\s+([.,!?])/g, '$1')
     .replace(/^[\s,.;-]+/, '')
@@ -274,7 +274,7 @@ function show(view, opts = {}) {
   document.body.classList.toggle('watching', view === 'watch');
   document.body.classList.toggle('searched', view === 'results');
 
-  if (view !== 'watch') document.title = 'phimcrawl — xem phim';
+  if (view !== 'watch') document.title = '500phim — xem phim';
 }
 
 /* ------------------------------------------------------------------ */
@@ -323,6 +323,15 @@ function closeFilters() {
   els.filterBtn.setAttribute('aria-expanded', 'false');
 }
 
+/** Some sources publish no genre/region/year menus; hide the empty pane then. */
+function applyFacetAvailability() {
+  const hasOptions = [els.fGenre, els.fRegion, els.fYear].some(
+    (select) => select && select.options.length > 1
+  );
+  els.filterBtn.hidden = !hasOptions;
+  if (!hasOptions) closeFilters();
+}
+
 function fillSelect(select, list, allLabel) {
   const options = list
     .map((entry) => `<option value="${escapeHtml(entry.slug)}">${escapeHtml(entry.label)}</option>`)
@@ -358,10 +367,12 @@ async function loadFacets() {
     fillSelect(els.fGenre, data.genres || [], 'Tất cả thể loại');
     fillSelect(els.fRegion, data.regions || [], 'Tất cả quốc gia');
     fillSelect(els.fYear, data.years || [], 'Tất cả năm');
+    applyFacetAvailability();
   } catch {
     // The shelves still work without the menus; the chips cover discovery.
     state.tabs = FALLBACK_TABS;
     renderCatbar();
+    applyFacetAvailability();
   }
 }
 
@@ -615,7 +626,7 @@ function renderWatch(data) {
   const page = data.page || {};
   const filmTitle = cleanTitle(page.title);
   els.wTitle.textContent = filmTitle;
-  document.title = filmTitle ? `${filmTitle} — phimcrawl` : 'phimcrawl — xem phim';
+  document.title = filmTitle ? `${filmTitle} — 500phim` : '500phim — xem phim';
   els.wDesc.textContent = cleanDesc(page.description);
 
   const tags = [];

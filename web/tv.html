@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08090c">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="500phim TV">
+<title>500phim — chọn phim cho TV</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/style.css?v=1.2.3">
+<link rel="stylesheet" href="/tv.css?v=1.0.2">
+</head>
+<body class="tv-page">
+
+<div class="ambient" aria-hidden="true">
+  <span class="glow glow-a"></span>
+  <span class="glow glow-b"></span>
+  <span class="grain"></span>
+</div>
+
+<header class="tv-top">
+  <div class="brand">
+    <span class="mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 5h16v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M10 9.5v4l4-2z" fill="currentColor" stroke="none"/>
+      </svg>
+    </span>
+    <span class="wordmark">500<b>phim</b></span>
+  </div>
+
+  <div class="tv-badge" id="tvStatus"><i></i><span id="tvStatusText">Đang kết nối…</span></div>
+</header>
+
+<main class="tv-wrap">
+
+  <div class="tv-expired" id="tvExpired" hidden>
+    <div class="tv-expired-card">
+      <p class="eyebrow">mã QR hết hạn</p>
+      <h1>Mã này không còn dùng được</h1>
+      <p>Trên TV, mở mục <b>“Quét QR — chọn phim trên điện thoại”</b> rồi quét mã mới. Mã chỉ có hiệu lực khi TV đang bật app.</p>
+    </div>
+  </div>
+
+  <div id="tvMain">
+    <section class="tv-hero">
+      <p class="eyebrow">điều khiển TV bằng điện thoại</p>
+      <h1>Chọn phim cho TV</h1>
+      <p class="lede">Chạm vào phim là TV phát ngay. Không cần dùng remote.</p>
+    </section>
+
+    <div class="tv-now" id="tvNow" hidden>
+      <span class="tv-now-dot" aria-hidden="true"></span>
+      <div class="tv-now-text">
+        <span class="tv-now-label">Đang phát trên TV</span>
+        <strong id="tvNowTitle"></strong>
+      </div>
+    </div>
+
+    <form id="tvSearch" class="search tv-search" autocomplete="off" role="search">
+      <svg class="search-ico" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+      </svg>
+      <label class="sr-only" for="q">Tên phim</label>
+      <input id="q" name="q" type="search" inputmode="search" enterkeyhint="search" spellcheck="false" placeholder="Tìm phim trên 500phim…" required>
+      <button id="goBtn" type="submit">Tìm</button>
+    </form>
+
+    <nav class="tv-presets" id="tvPresets" aria-label="Danh mục"></nav>
+
+    <section id="tvHome">
+      <div id="tvShelves"></div>
+    </section>
+
+    <section id="tvResults" hidden>
+      <div class="results-head">
+        <button class="tv-back" id="tvBack" type="button">← Danh mục</button>
+        <h2 id="tvResultsTitle"></h2>
+        <p id="tvResultsSub"></p>
+      </div>
+      <div class="grid" id="tvGrid"></div>
+      <div class="more" id="tvMoreWrap" hidden>
+        <button class="solid wide" id="tvMore" type="button">Tải thêm</button>
+      </div>
+    </section>
+  </div>
+
+</main>
+
+<div class="tv-sheet-wrap" id="tvSheetWrap" hidden>
+  <div class="tv-sheet" id="tvSheet" role="dialog" aria-modal="true" aria-labelledby="tvSheetTitle">
+    <div class="tv-sheet-head">
+      <div>
+        <p class="eyebrow">phát trên TV</p>
+        <h2 id="tvSheetTitle"></h2>
+      </div>
+      <button class="icon-btn" id="tvSheetClose" type="button" aria-label="Đóng">✕</button>
+    </div>
+    <p class="tv-sheet-note" id="tvSheetNote"></p>
+    <div class="tv-sheet-versions" id="tvSheetVersions" hidden></div>
+    <div class="tv-sheet-eps" id="tvSheetEps"></div>
+    <button class="solid wide" id="tvSheetFallback" type="button" hidden>Phát trên TV</button>
+  </div>
+</div>
+
+<p class="tv-toast" id="tvToast" role="status" hidden></p>
+
+<script src="/tv.js?v=1.0.2"></script>
+</body>
+</html>

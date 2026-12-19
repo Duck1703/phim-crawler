@@ -29,8 +29,8 @@ New-Item -ItemType Directory -Path $stage | Out-Null
 
 # robocopy exit code 0-7 đều là thành công - không được dùng ErrorActionPreference với nó
 robocopy "$root" "$stage" /MIR /NFL /NDL /NJH /NJS `
-  /XD node_modules auth logs debug .vercel .git .vscode .venv models tmp `
-  /XF *.log *.zip | Out-Null
+  /XD node_modules auth logs debug .vercel .git .vscode .venv models tmp subs android .gradle __pycache__ `
+  /XF *.log *.zip *.pyc | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy loi (exit $LASTEXITCODE)" }
 
 Write-Host "==> Nen tar.gz..."
